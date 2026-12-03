@@ -1,0 +1,296 @@
+# Design
+
+## Context
+
+See proposal.md for motivation. Constraints shaping the design:
+
+- **improv as a library (today).** ichthyoflow already implements most of
+  this in-process: `stores/catalogue.py` (plugins, index projections,
+  dedup/current-state reads, `mask_geometry`) and `stores/registry.py` (a
+  SQLAlchemy registry of sites, samples, slide sections, fullframes,
+  operations and the review ledger). The rules are written up in ichthyoflow's
+  `define-pipeline-data-contracts` change and `design/ROI-DB.md`.
+- **improv's service** (pinned commit `8f24454`) is a FastAPI app built by
+  `create_app(config)`. Relevant details:
+  - Plugins and id parsers are chosen by name from static dicts
+    (`PLUGIN_REGISTRY` and `PARSER_REGISTRY` in `improv.config`). There is no
+    entry-point discovery.
+  - Startup only declares and verifies tables; `improv schema sync` creates
+    them, and Alembic owns improv's OLTP schema.
+  - Writes are generic provenance routes
+    (`POST /images/{id}/provenance`, `/images/provenance/batch`); the service
+    runs the matching plugin's `extract_index_record`.
+  - There is no generic read for plugin index tables.
+  - Auth is a single static bearer token granting all scopes, with a
+    swappable verifier.
+- **Concurrency.** amplify-db-utils' DuckDB/Parquet store is documented as
+  unsafe for concurrent writers. Appends use UUID filenames, but the table
+  registry and partition overwrites are not locked.
+- **Partitioning.** improv partitions by (`instrument`, `year`, `month`), taken
+  from an id parser or an instrument hint. Ichthyolith ids carry no
+  acquisition time.
+- **VAST DB.** The dev schema `ichthyolith-improv-dev` exists in bucket
+  `paleofishes-db`. A probe (`SCRATCH/vastdb_probe_2026-12-03`) connected with
+  `vastdb.connect(endpoint, access, secret)` using the endpoint and keys from
+  the s3cmd config `~/s3cfg/sa-paleofishes.s3cfg`, and listed schemas with
+  `tx.bucket(...).schemas()`.
+
+## Goals / Non-Goals
+
+**Goals:**
+- **One deployable catalogue service** whose record shapes and read semantics
+  match what ichthyoflow does in-process today, so moving ichthyoflow onto it
+  is mechanical.
+- **Same code in development and production;** only the backend
+  configuration differs.
+- **A client light enough** for GPU worker images.
+
+**Non-Goals:**
+- **Orchestration state stays in ichthyoflow.** Operations, Label Studio
+  dispatch and the import ledger are Prefect-side bookkeeping.
+- **No mask decoding or rendering here,** and no pycocotools dependency.
+- **No index tables for `mask_features` or the morphotype kinds yet.**
+- **No per-client tokens or token issuance;** that's improv's planned
+  per-client token verifier.
+- **No ichthyoflow migration.** That's a follow-up change in ichthyoflow.
+- **The fixture manifest is not defined here.** ichthyoflow defines it and
+  ichthyoflow-deploy loads it; this repo only makes seeding safe.
+
+## Decisions
+
+### 1. Wrap improv's app instead of forking it
+
+The repo builds its own ASGI app.
+- It registers the ichthyolith plugin and parser factories into improv's
+  registries before calling `load_config()`.
+- It calls `create_app(config)`.
+- It mounts an `/ichthyolith` router with write routes, read routes and
+  registry routes.
+
+Its own CLI (`ichthyolith-db init`) runs improv's Alembic upgrade, then the
+service's own migrations, then `create_service_tables` with the ichthyolith
+plugins, then creates the `mask_geometry` table. `improv schema sync` can't
+see our plugins, which is why we need our own command.
+
+*Alternatives:*
+- Fork improv. Rejected: every improv fix becomes a merge.
+- Contribute entry-point plugin discovery upstream. Preferable long-term and
+  written up as a PR proposal (see "Upstream improv gaps"), but not blocking:
+  registry injection is about 10 lines and can be dropped when upstream
+  supports it.
+
+### 2. Ichthyolith write routes in front of improv's ingest
+
+Clients write through `/ichthyolith/records/{kind}` (batch). The route does
+four things:
+1. Validates each payload against its typed record.
+2. Checks `ffid` registration.
+3. Allocates marks for the batch's `revision_id`s (Decision 5).
+4. Builds envelopes and calls improv's `ImageService.ingest_provenance`,
+   which writes the envelopes and index rows.
+
+improv's generic provenance routes stay mounted for improv's own kinds, but
+the client never uses them for ichthyolith kinds.
+
+*Alternative:* plugins validate inside `extract_index_record`. That covers
+payload shape but can't consult the registry or reject before the envelope is
+written, because improv writes the envelope first.
+
+### 3. Minimal indexed kinds: `roi_state`, `mask_state`, `canonical_publication`
+
+These have producers in the current build (Process A, Process B1
+segmentation, and canonical publishing) and settled schemas. `mask_features`
+(open vocabulary) and the morphotype kinds (taxonomy modules pending) are
+stored as plain envelopes. improv stores envelopes of unindexed kinds, so
+nothing is lost; their index tables come in a later change.
+
+### 4. `mask_geometry` is a content table, not a provenance kind
+
+Geometry is content, not an event, so it stays out of the provenance log, as
+in ichthyoflow's `ROI-DB.md`. It is an amplify-db-utils table in the same
+columnar store, created by `init`, with one row per `mask_sha256`: `ffid`,
+`site`, `ssid`, `mbox` (`x1`, `y1`, `x2`, `y2`), `rle`, `encoding`
+(`coco_rle:v1`), `area_px` and `mask_hash`. The RLE is stored exactly once.
+
+It is written only by `/ichthyolith/geometry` (batch):
+- The route recomputes `mask_sha256` from
+  `coco_rle:v1|{ffid}|{x1}|{y1}|{x2}|{y2}|{rle}` and rejects a mismatch.
+- A key already stored with identical content is a no-op.
+- A key stored with different content (possible only through a different
+  encoding or a bug) is an error, and nothing is written.
+- Two concurrent identical writes may both append; reads deduplicate on the
+  full row, so readers still see one row.
+
+`mask_state` envelopes reference geometry by `mask_sha256` and never copy it.
+The route rejects a `mask_state` whose `mask_sha256` is not stored.
+
+*Alternative:* geometry as a provenance kind keyed by `ffid`, reusing
+improv's write path. Rejected: the RLE would be stored twice (envelope and
+index row).
+
+### 5. The service allocates marks, keyed by `revision_id`
+
+The client fixes a `revision_id` (and every other payload field) before the
+first attempt and sends records without marks. The write route allocates each
+mark in the service's SQL database, in a `mark_allocation` table with unique
+(`revision_id`) and unique (`entity_id`, `mark_kind`, `mark`), inside one
+transaction:
+- a `revision_id` already allocated gets its existing mark back, so a retry
+  rebuilds byte-identical envelopes, which then deduplicate;
+- otherwise the next mark is max + 1 for that entity and mark kind.
+
+The SQL unique constraints make concurrent writers safe on SQLite and
+PostgreSQL alike, independent of the columnar backend. `mark_kind` covers
+`roi_mark` and the mask marks.
+
+*Alternative:* clients choose marks and reads report collisions. Rejected:
+it leaves the conflict for a reader to resolve.
+
+### 6. Shared types move here; ichthyoflow imports them
+
+The persisted types move from ichthyoflow's `schemas/catalogue.py`:
+`Identifier`, `Checksum`, `BoundingBox`, the enums, the identities,
+`ProcessingProvenance`, `MarkedRevision`, `RoiStateRef` and
+`CanonicalPublication`. With them come the index row schemas and the id
+regexes (`ffid`, `roiid`, draft).
+
+The dependency points one way only: ichthyoflow → ichthyolith-db. Process
+contracts (`RoiDetectionRequest`, `MaskSegmentationRequest`, …) stay in
+ichthyoflow.
+
+### 7. Recipe fields are separate
+
+Inference rows carry their recipe as three separate columns:
+- `model_ref`: model file name plus SHA-256 (or the tree hash of a directory
+  export);
+- `inference_parameter_hash`: options only, from RFC 8785 canonical JSON of
+  the resolved options, with no versions;
+- `tool_versions`: the producing tool and library versions (for example
+  sam2plus version and SAM2 commit).
+
+The catalogue stores these values; producers compute them.
+
+### 8. Package layout and footprint
+
+- **Base install:** the record types, id parsing and
+  `IchthyolithImprovClient`.
+- **`[service]` extra:** the app, plugins (server side), the SQL ORM and
+  migrations, CLI, FastAPI, uvicorn and Alembic.
+- Subclassing `ImprovClient` makes the base install depend on improv, whose
+  base dependencies include pyarrow and the amplify packages. This footprint
+  is accepted.
+
+amplify git pins must match improv's. uv sources and the lock file enforce
+that.
+
+### 9. The service owns its SQL database
+
+These tables are ported from ichthyoflow's `Registry`: site, sample, slide
+section, fullframe and `object_link`, plus the new `mark_allocation`.
+- Same database as improv's OLTP tables, with a separate Alembic version table
+  (`ichthyolith_alembic_version`) so the two migration histories never
+  interfere.
+- improv's own `samples` and `instruments` are not reused for ichthyolith
+  sample identity. Their semantics (IFCB-oriented samples) don't match
+  site → sample → slide section.
+- An improv image record is still written per fullframe and per numbered ROI,
+  as today.
+- ichthyoflow and its workers reach these tables only through
+  `IchthyolithImprovClient`, never with their own database connection.
+
+### 10. Partitioning: instrument hint plus `recorded_at`
+
+The ichthyolith parser returns no timestamp (ids have none). Write routes
+pass a configured instrument hint (`ICHTHYOLITH_INSTRUMENT`, default
+`vhx-7000`), so improv partitions by (`instrument`, year and month of the
+envelope's `recorded_at`). This works with improv as it is. A batch must be
+single-instrument, which matches improv's batch rule. The `mask_geometry`
+table is partitioned by `site`.
+
+### 11. Backends and schemas
+
+| Environment | Columnar | SQL |
+|---|---|---|
+| Development | DuckDB/Parquet on `./vols/` | SQLite on `./vols/` |
+| Pre-production | VAST DB, bucket `paleofishes-db`, schema `ichthyolith-improv-dev` | PostgreSQL (or SQLite for a quick check) |
+| Production | VAST DB, bucket `paleofishes-db`, schema `ichthyolith-improv` | PostgreSQL |
+
+VAST credentials reach the service as improv's `IMPROV_VASTDB_*` variables
+from an env file or secret. A helper may derive them from the s3cmd config
+(endpoint from `host_base`, keys from `access_key`/`secret_key`) and must
+never print the keys.
+
+### 12. Fixture seeding
+
+Seeding uses only the client: register sites, samples, slide sections and
+fullframes, then write any existing ROI states (verified, AutoMorph) as
+ordinary records. Registration is idempotent, records carry fixed
+`revision_id`s, and envelopes deduplicate, so re-running a seed is a no-op.
+The fixture manifest (a handful of fullframes: some with verified ROIs, some
+also with AutoMorph ROIs, some with none, and the large
+`D016A__ODP-1209__C_11H_3W_130-132cm__N1of2_Z200`) lives in ichthyoflow.
+
+### 13. Runtime topology
+
+- **Development** (podman compose):
+  - an `init` one-shot followed by `api`;
+  - uvicorn with **one worker**, DuckDB/Parquet and SQLite on a bind-mounted
+    `./vols/`;
+  - a token generated into an untracked `.env` by `scripts/dev-token`.
+- **Production** (Docker Compose):
+  - the same image with VAST Tables and PostgreSQL;
+  - several uvicorn workers are allowed, because VAST transactions are
+    per-call and marks are allocated in PostgreSQL;
+  - the token comes from a Docker secret or an env file outside the repo.
+- Health checks use improv's shallow `/healthz`.
+
+## Upstream improv gaps
+
+The service works around these gaps (Decisions 1, 2, 8 and 13). They are being
+written up as upstream PR proposals in `PR-PROPOSALS.md` on a
+`plugins-refactor` branch of improv (`~/Projects/ML/improv`):
+- plugins and id parsers come from static registries with no entry-point
+  discovery, and `improv schema sync` can't see external plugins;
+- there is no generic read route for plugin index tables;
+- the generic provenance write stores the envelope before plugins run, so
+  domain validation can't reject first;
+- `ImprovClient` has no provenance write or read helpers;
+- auth is one static token with all scopes.
+
+## Risks / Trade-offs
+
+- [Thread-concurrent appends inside the single dev process] → Appends write
+  unique files, and table creation happens only in `init`, so the remaining
+  risk is low. This needs to be verified with a concurrent-write test (task
+  4.4).
+- [Concurrent identical geometry writes append duplicate rows] → Harmless:
+  reads deduplicate on the full row (Decision 4).
+- [Mark allocation and the envelope write are not one transaction] → A crash
+  between them leaves an allocated, unused mark. The retry reuses it via the
+  `revision_id`, so no gap or duplicate results; an abandoned revision only
+  leaves a gap in mark numbers, which readers tolerate.
+- [The static token grants all scopes to every client] → Accepted for now;
+  workers and readers share one token per environment until improv's
+  per-client token verifier lands.
+- [improv internals used (`ImageService`, registries) may change between
+  pins] → Pin improv, cover the wrapper with integration tests, and bump
+  deliberately.
+- [Behaviour diverges between the DuckDB and VAST backends] → Run the
+  integration suite against `ichthyolith-improv-dev` before production
+  (task 6.3).
+
+## Migration Plan
+
+1. Build this repo with the development backends and port ichthyoflow's
+   catalogue and registry tests here.
+2. In a follow-up ichthyoflow change, switch ichthyoflow from in-process
+   stores to the client. Existing local Parquet and SQLite data are
+   development-only and can be rebuilt by re-seeding the fixture.
+3. Run `init` and the integration suite against `ichthyolith-improv-dev`,
+   then provision `ichthyolith-db` and PostgreSQL for production.
+
+Rollback: ichthyoflow keeps its in-process stores until step 2 lands.
+
+## Open Questions
+
+None at this time.

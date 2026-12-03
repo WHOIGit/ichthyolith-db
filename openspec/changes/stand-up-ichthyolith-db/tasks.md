@@ -1,0 +1,52 @@
+# Tasks
+
+## 1. Repository scaffold
+
+- [ ] 1.1 Add `flake.nix` (Python 3.12, uv, `UV_PYTHON`, `UV_PYTHON_DOWNLOADS=never`, `uv sync --all-extras`), `pyproject.toml` (base and `[service]` extra; improv git pin identical to ichthyoflow's; amplify pins matching improv's), `.gitignore` (`.venv`, `vols/`, `.env`) and README. Verify: `uv lock` resolves, and `nix develop -c python -c "import ichthyolith_db"` succeeds.
+- [ ] 1.2 Add pytest configuration and an empty suite running under `uv run pytest`. Verify: the suite exits 0.
+
+## 2. Record types and id parsing (catalogue-records)
+
+- [ ] 2.1 Move the shared types from ichthyoflow's `schemas/catalogue.py`: identifiers, checksum, box, enums, identities, provenance, marked revision, `RoiStateRef` and `CanonicalPublication` (adding margin, `margin_mode`, resolved pixels and the final crop box). Verify: ichthyoflow's catalogue schema tests pass, ported here.
+- [ ] 2.2 Add id parsing for `ffid` (including `_fa{n}` before the zoom, and `Z`/`X` zooms), `roiid` and draft ids. Verify: tests for the spec scenarios, including malformed ids.
+- [ ] 2.3 Add index row schemas for `roi_state`, `mask_state` and `canonical_publication`, with the common columns and the separate recipe columns (`model_ref`, `inference_parameter_hash`, `tool_versions`). Verify: a schema test checks the common columns on every index schema, and that human rows carry null recipes.
+- [ ] 2.4 Add the `mask_geometry` content-table schema (`mask_sha256`, `ffid`, `site`, `ssid`, mbox, `rle`, `encoding`, `area_px`, `mask_hash`; partitioned by `site`). Verify: a schema test, and that no provenance kind named `mask_geometry` is registered.
+- [ ] 2.5 Add the dedup and current-state functions (human rows preferred, highest mark). Verify: tests for retry collapse, changed-payload kept, and human over later inference.
+
+## 3. Service SQL database (fullframe-registry)
+
+- [ ] 3.1 Port the site, sample, slide-section and fullframe ORM from ichthyoflow's `stores/registry.py`, and add `object_link` and `mark_allocation` (unique `revision_id`; unique entity, mark kind and mark), all under a separate Alembic version table. Verify: migrations upgrade on SQLite and PostgreSQL, and a second upgrade is a no-op.
+- [ ] 3.2 Add the registration rules (lineage, idempotent re-registration) and the `object_link` rules (same `ssid`; one current canonical link, superseding earlier ones). Verify: tests for each spec scenario.
+- [ ] 3.3 Add mark allocation keyed by `revision_id`. Verify: a retried `revision_id` returns its first mark; two concurrent allocations for one entity get different marks on SQLite and PostgreSQL.
+
+## 4. Service (catalogue-service)
+
+- [ ] 4.1 Add the plugins (`ProvenancePlugin`) for the three indexed kinds and the ichthyolith id parser (instrument hint from `ICHTHYOLITH_INSTRUMENT`, partitions by `recorded_at` year and month), registered into improv's registries by the package's app factory. Verify: `service_tables()` lists the three index tables, and an envelope lands in the expected (instrument, year, month) partition.
+- [ ] 4.2 Add the `ichthyolith-db init` CLI: improv Alembic upgrade, the service's own migrations, `create_service_tables`, then the `mask_geometry` table, in that order. Verify: running it twice against fresh dev backends succeeds both times, and startup without it fails, naming the missing table.
+- [ ] 4.3 Add the `/ichthyolith` record write routes: batch records per kind with typed validation, registration check, mark allocation, ROI image registration, and registry writes. All require the write scope. Verify: API tests for invalid payload (422, nothing stored), unregistered `ffid`, a `mask_state` with unstored geometry, retry keeping its marks, and 401 without a token.
+- [ ] 4.4 Add the geometry write route: recompute `mask_sha256`, no-op on identical content, error on conflicting content. Verify: API tests for checksum mismatch, identical rewrite and conflicting content, and that an RLE is stored once however many `mask_state` rows reference it.
+- [ ] 4.5 Add a concurrent-write test: several threads and two client processes append records and geometry against the dev backend. Verify: all records are readable exactly once, marks are unique per entity, and the table metadata is intact.
+- [ ] 4.6 Add the read routes (index rows by kind and filter, current ROI states per entity and `ffid`, numbering history per `ssid`, mask states, geometry, human-state check), all deduplicated and requiring the read scope. Verify: API tests for each spec scenario, including not-found geometry.
+- [ ] 4.7 Add a direct read-only reader for the Parquet root that applies the same dedup rules. Verify: it returns the same rows as the read routes for a seeded catalogue.
+
+## 5. Client (catalogue-client)
+
+- [ ] 5.1 Add `IchthyolithImprovClient(ImprovClient)` with typed batch writes (no marks; allocated marks returned), geometry, ROI images, registry writes, and typed reads, configured from arguments or `ICHTHYOLITH_IMPROV_URL` / `IMPROV_API_TOKEN`. Verify: client tests against an in-process app.
+- [ ] 5.2 Add bounded retries (connection errors, timeouts, 5xx) that resend identical bytes, with no retry on 4xx; reject batches that mix instruments. Verify: a test injects a timeout after a successful write and finds one record with its first mark.
+- [ ] 5.3 Check the base install's footprint. Verify: in a fresh venv, `uv pip install .` followed by `import ichthyolith_db.client` works, and `fastapi`/`uvicorn`/`alembic` are absent.
+
+## 6. Container, compose and backends
+
+- [ ] 6.1 Add a Dockerfile (uv, `uv sync --frozen --extra service`, no Nix) whose entrypoint can run `init` or `api`. Verify: `docker build` succeeds on a host without Nix (or with `podman build` locally).
+- [ ] 6.2 Add the compose fragment (`init` one-shot, then `api` with one uvicorn worker on dev backends, bind-mounted `./vols/`, health check on `/healthz`) and `scripts/dev-token`, which writes a token into an untracked `.env`. Verify: `podman compose up` brings `api` healthy and a client round-trip works.
+- [ ] 6.3 Add `scripts/vast-env`, which derives `IMPROV_VASTDB_*` from an s3cmd config into an untracked env file without printing keys, and run `init` plus the integration suite against bucket `paleofishes-db`, schema `ichthyolith-improv-dev`. Verify: the suite passes against VAST, and the script's output contains no key material.
+- [ ] 6.4 Document the production configuration (schema `ichthyolith-improv`, PostgreSQL, worker count, token from a secret). Verify: README section reviewed.
+
+## 7. Fixture seeding
+
+- [ ] 7.1 Add a seeding entry point that takes ichthyoflow's fixture manifest and seeds registrations and existing ROI states through the client. Verify: seeding an empty dev catalogue matches the manifest (including `D016A__ODP-1209__C_11H_3W_130-132cm__N1of2_Z200`), and a second seed adds nothing.
+
+## Workflow follow-up
+
+- Follow-up ichthyoflow change: import types from this package, replace `stores/catalogue.py` and `stores/registry.py` with `IchthyolithImprovClient` calls, stop assigning marks, define the fixture manifest, and update `ROI-DB.md` (registry location, mark allocation, recipe columns).
+- Upstream improv PR proposals (`PR-PROPOSALS.md` on improv's `plugins-refactor` branch): entry-point plugin and parser discovery, plugin index read routes, validate-before-write hooks, provenance helpers in `ImprovClient`, per-client tokens. Drop the registry injection once discovery lands.
