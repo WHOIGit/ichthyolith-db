@@ -34,6 +34,32 @@ the service, and records for an unregistered `ffid` SHALL be rejected.
 - **WHEN** an identical fullframe registration is sent twice
 - **THEN** one registration exists and the second call succeeds
 
+### Requirement: Instruments and imaging configurations record calibrated pixel sizes
+
+The service SHALL store `instrument` (`instrument_id`, `institute`, `model`,
+`notes`) and `imaging_configuration` (`config_id`, `instrument_id`, `zoom`,
+`pixel_size_um`, `fov_width_mm`, `fov_height_mm`, `notes`; unique per
+`(instrument_id, zoom)`), seeded idempotently by `init` from the committed
+calibration reference (VHX-7100 for `whoi_keyence` and `yale_keyence`,
+VH-Z20R/Z20T for `harvard_keyence`, `0.95` µm nominal for
+`yale_hull-lab-imaging` `X5`).
+
+#### Scenario: Fullframe inherits nominal pixel size from its imaging configuration
+- **WHEN** a `harvard_keyence` `Z200` fullframe is registered without an explicit `pixel_size_um`
+- **THEN** it binds to `harvard_keyence__Z200` and resolves `pixel_size_um` to `0.95`
+
+#### Scenario: WHOI and Yale Keyence resolve VHX-7100 pixel sizes
+- **WHEN** a `whoi_keyence` or `yale_keyence` `Z200` fullframe is registered without an explicit `pixel_size_um`
+- **THEN** it resolves `pixel_size_um` to `0.52` (and `Z150` to `0.69`, `Z300` to `0.35`, `Z400` to `0.26`)
+
+#### Scenario: Per-fullframe pixel size overrides the nominal default
+- **WHEN** a `yale_hull-lab-imaging` `X5` fullframe is registered with a `pixel_size_um` parsed from its raw XML sidecar (for example `0.942`)
+- **THEN** the fullframe retains `0.942` while its `imaging_configuration` keeps the `0.95` nominal default
+
+#### Scenario: Mismatched instrument and imaging configuration is rejected
+- **WHEN** a fullframe registration pairs `whoi_keyence` with an `imaging_configuration` belonging to `harvard_keyence` or a different `zoom`
+- **THEN** the registration is rejected
+
 ### Requirement: Model files are registered in SQL
 
 The service SHALL keep a `model` table of the model files flows may use, which
