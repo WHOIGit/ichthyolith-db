@@ -47,8 +47,8 @@ therefore has to become one shared service that everything reaches over HTTP.
   retry gets the same mark back and concurrent writers cannot collide.
 - **Recipes.** Inference records carry the model reference, the options-only
   parameter hash and the tool versions as separate fields.
-- **Development fixture.** The service can be seeded, idempotently, from the
-  fixture manifest defined in ichthyoflow and loaded by ichthyoflow-deploy.
+- **Development fixture.** The service accepts idempotent seeding through the
+  client; ichthyoflow owns the fixture manifest and the seeding program.
 - **Packaging.**
   - The base install holds the schemas and the client.
   - The `[service]` extra adds the server.
@@ -94,8 +94,10 @@ None. This repository has no existing specs.
 - **Operations:** a long-running service with a one-shot init job (database
   migrations and columnar schema sync), health checks, and a token
   per environment.
-- **ichthyoflow-deploy** includes this repo as a submodule, uses its compose
-  fragment, and seeds the development fixture through the client.
+- **ichthyoflow-deploy** includes this repo as a submodule, builds its image,
+  and takes this repo's compose fragment as the reference service definition
+  (included when podman-compose supports `include:`, otherwise copied with a
+  pointer back). It runs ichthyoflow's seeding program against the dev stack.
 - **Upstream improv:** the gaps found here are written up as PR proposals in
   `PR-PROPOSALS.md` on a `plugins-refactor` branch of improv
   (`~/Projects/ML/improv`).

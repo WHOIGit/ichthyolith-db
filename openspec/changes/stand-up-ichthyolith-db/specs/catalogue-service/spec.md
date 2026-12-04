@@ -101,6 +101,10 @@ a table or migration is missing.
 - **WHEN** a release adds an index table and the service starts before the init step has run
 - **THEN** startup fails and names the missing table and the init command
 
+#### Scenario: Init never creates a VAST schema
+- **WHEN** the init step runs with `IMPROV_DB_BACKEND=vastdb` and the configured schema does not exist
+- **THEN** it fails, names the missing schema, and points to `scripts/vast-schema.py create`, without creating anything
+
 #### Scenario: Init is repeatable
 - **WHEN** the init step runs against an already provisioned catalogue
 - **THEN** it changes nothing and exits successfully

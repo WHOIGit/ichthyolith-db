@@ -31,20 +31,21 @@
 
 ## 5. Client (catalogue-client)
 
-- [ ] 5.1 Add `IchthyolithImprovClient(ImprovClient)` with typed batch writes (no marks; allocated marks returned), geometry, ROI images, registry writes, and typed reads, configured from arguments or `ICHTHYOLITH_IMPROV_URL` / `IMPROV_API_TOKEN`. Verify: client tests against an in-process app.
+- [ ] 5.1 Add `IchthyolithImprovClient(ImprovClient)` with typed batch writes (no marks; allocated marks returned), geometry, ROI images, registry writes, and typed reads, configured from arguments or `ICHTHYOLITH_DB_URL` / `ICHTHYOLITH_DB_TOKEN` (the service itself reads the same token as `IMPROV_API_TOKEN`). Verify: client tests against an in-process app.
 - [ ] 5.2 Add bounded retries (connection errors, timeouts, 5xx) that resend identical bytes, with no retry on 4xx; reject batches that mix instruments. Verify: a test injects a timeout after a successful write and finds one record with its first mark.
 - [ ] 5.3 Check the base install's footprint. Verify: in a fresh venv, `uv pip install .` followed by `import ichthyolith_db.client` works, and `fastapi`/`uvicorn`/`alembic` are absent.
 
 ## 6. Container, compose and backends
 
 - [ ] 6.1 Add a Dockerfile (uv, `uv sync --frozen --extra service`, no Nix) whose entrypoint can run `init` or `api`. Verify: `docker build` succeeds on a host without Nix (or with `podman build` locally).
-- [ ] 6.2 Add the compose fragment (`init` one-shot, then `api` with one uvicorn worker on dev backends, bind-mounted `./vols/`, health check on `/healthz`) and `scripts/dev-token`, which writes a token into an untracked `.env`. Verify: `podman compose up` brings `api` healthy and a client round-trip works.
+- [ ] 6.2 Add the compose fragment, the reference service definition that ichthyoflow-deploy includes or copies (`init` one-shot, then `api` with one uvicorn worker on dev backends, bind-mounted `./vols/`, health check on `/healthz`) and `scripts/dev-token`, which writes a token into an untracked `.env`. Verify: `podman compose up` brings `api` healthy and a client round-trip works.
 - [ ] 6.3 Add `scripts/vast-env`, which derives `IMPROV_VASTDB_*` from an s3cmd config into an untracked env file without printing keys, and run `init` plus the integration suite against bucket `paleofishes-db`, schema `ichthyolith-improv-dev`. Verify: the suite passes against VAST, and the script's output contains no key material.
+- [x] 6.3a Add `scripts/vast-schema.py` (self-contained uv script; `list`, `tables`, `create` with confirmation, no delete; credentials from an s3cmd config, never printed) for creating VAST schemas by hand, since `init` never creates one. Verify: `list`, `tables` and an idempotent `create` of the existing dev schema work against VAST.
 - [ ] 6.4 Document the production configuration (schema `ichthyolith-improv`, PostgreSQL, worker count, token from a secret). Verify: README section reviewed.
 
 ## 7. Fixture seeding
 
-- [ ] 7.1 Add a seeding entry point that takes ichthyoflow's fixture manifest and seeds registrations and existing ROI states through the client. Verify: seeding an empty dev catalogue matches the manifest (including `D016A__ODP-1209__C_11H_3W_130-132cm__N1of2_Z200`), and a second seed adds nothing.
+- [ ] 7.1 Add an integration test that seeds a small manifest-shaped fixture through the client the way ichthyoflow's seeding program does (registrations, then ROI states with fixed `revision_id`s). Verify: the catalogue matches the fixture (including a fullframe as large as `D016A__ODP-1209__C_11H_3W_130-132cm__N1of2_Z200`), and a second seed adds nothing.
 
 ## Workflow follow-up
 

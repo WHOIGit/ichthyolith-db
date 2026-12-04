@@ -53,8 +53,8 @@ See proposal.md for motivation. Constraints shaping the design:
 - **No per-client tokens or token issuance;** that's improv's planned
   per-client token verifier.
 - **No ichthyoflow migration.** That's a follow-up change in ichthyoflow.
-- **The fixture manifest is not defined here.** ichthyoflow defines it and
-  ichthyoflow-deploy loads it; this repo only makes seeding safe.
+- **No seeding program here.** ichthyoflow owns the fixture manifest and the
+  seeding program; this repo only makes seeding through the client safe.
 
 ## Decisions
 
@@ -228,9 +228,9 @@ never print the keys.
 
 ### 12. Fixture seeding
 
-Seeding uses only the client: register sites, samples, slide sections and
-fullframes, then write any existing ROI states (verified, AutoMorph) as
-ordinary records. Registration is idempotent, records carry fixed
+ichthyoflow's seeding program uses only the client: it registers sites,
+samples, slide sections and fullframes, then writes any existing ROI states
+(verified, AutoMorph) as ordinary records. Registration is idempotent, records carry fixed
 `revision_id`s, and envelopes deduplicate, so re-running a seed is a no-op.
 The fixture manifest (a handful of fullframes: some with verified ROIs, some
 also with AutoMorph ROIs, some with none, and the large

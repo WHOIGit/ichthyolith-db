@@ -84,10 +84,10 @@ without rewriting the other, and they SHALL run in the service's init step.
 
 ### Requirement: A development catalogue can be seeded idempotently
 
-The service SHALL support seeding a development catalogue from a fixture
-manifest through the client alone: registrations first, then existing ROI
-states as ordinary records with fixed `revision_id`s. Re-running a seed SHALL
-change nothing. The manifest itself is defined outside this repository.
+The service SHALL support seeding a development catalogue through the client
+alone: registrations first, then existing ROI states as ordinary records with
+fixed `revision_id`s. Re-running a seed SHALL change nothing. The fixture
+manifest and the seeding program belong to ichthyoflow.
 
 #### Scenario: Fresh seed
 - **WHEN** a fixture manifest of a handful of fullframes, some with verified ROIs, some also with AutoMorph ROIs and some with none, is seeded into an empty dev catalogue
