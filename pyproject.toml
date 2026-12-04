@@ -21,6 +21,9 @@ service = [
     "improv[service,vastdb] @ git+https://github.com/WHOIGit/improv.git@8f24454a56c2aa1fc0bb6894134aa51e35af0ac9",
 ]
 
+[project.scripts]
+ichthyolith-db = "ichthyolith_db.cli:main"
+
 [dependency-groups]
 dev = ["pytest>=9,<10"]
 

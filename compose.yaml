@@ -1,0 +1,55 @@
+# Reference compose fragment for ichthyolith-db (dev defaults: DuckDB/Parquet + SQLite).
+# Works under both `podman compose` (dev) and `docker compose` (prod with overrides).
+# Run `scripts/dev-token` first to populate IMPROV_API_TOKEN / ICHTHYOLITH_DB_TOKEN in .env.
+
+services:
+  ichthyolith-db-init:
+    image: ${ICHTHYOLITH_DB_IMAGE:-ichthyolith-db:dev}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["init"]
+    environment:
+      IMPROV_DB_BACKEND: ${IMPROV_DB_BACKEND:-duckdb}
+      IMPROV_DB_ROOT: ${IMPROV_DB_ROOT:-/data/parquet}
+      IMPROV_DATABASE_URL: ${IMPROV_DATABASE_URL:-sqlite:////data/improv.sqlite}
+      IMPROV_PLUGINS: ${IMPROV_PLUGINS:-roi_state,mask_state,canonical_publication}
+      IMPROV_PARSERS: ${IMPROV_PARSERS:-ichthyolith}
+      IMPROV_API_TOKEN: ${IMPROV_API_TOKEN:?run scripts/dev-token first}
+    volumes:
+      - ./vols:/data
+    restart: "no"
+
+  ichthyolith-db:
+    image: ${ICHTHYOLITH_DB_IMAGE:-ichthyolith-db:dev}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["api"]
+    depends_on:
+      ichthyolith-db-init:
+        condition: service_completed_successfully
+    environment:
+      IMPROV_DB_BACKEND: ${IMPROV_DB_BACKEND:-duckdb}
+      IMPROV_DB_ROOT: ${IMPROV_DB_ROOT:-/data/parquet}
+      IMPROV_DATABASE_URL: ${IMPROV_DATABASE_URL:-sqlite:////data/improv.sqlite}
+      IMPROV_PLUGINS: ${IMPROV_PLUGINS:-roi_state,mask_state,canonical_publication}
+      IMPROV_PARSERS: ${IMPROV_PARSERS:-ichthyolith}
+      IMPROV_API_TOKEN: ${IMPROV_API_TOKEN:?run scripts/dev-token first}
+      ICHTHYOLITH_DB_WORKERS: ${ICHTHYOLITH_DB_WORKERS:-1}
+    ports:
+      - "${ICHTHYOLITH_DB_PORT:-8000}:8000"
+    volumes:
+      - ./vols:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
