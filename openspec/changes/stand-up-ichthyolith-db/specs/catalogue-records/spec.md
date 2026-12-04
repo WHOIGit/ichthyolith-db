@@ -32,9 +32,11 @@ ichthyoflow, and its base install SHALL NOT require the service dependencies.
 ### Requirement: Identifiers are parsed by the catalogue
 
 The catalogue SHALL parse and validate `ffid` (`{ssid}[_fa{n}]_{zoom}`, where
-the zoom is `Z{n}` or `X{n}`), `roiid` (`{ffid}__roi{n:05}`) and draft ids
-(`{ffid}__draft_{roi_coords}` with 16 hex digits). Malformed ids SHALL be
-rejected, and parsing SHALL recover the `ssid`, `ffid` and ROI number.
+the zoom is `Z{n}` or `X{n}`), `roiid` (`{ffid}__roi{n:05}`), and draft ids
+(`{ffid}__draft_{roi_coords}` with 16 lowercase hexadecimal digits encoding
+`x1`, `y1`, `x2`, `y2` in `0..65535`). Malformed ids (including draft boxes
+with zero or negative width or height) SHALL be rejected, and parsing SHALL
+recover the `ssid`, `ffid`, and ROI number (or draft box).
 
 #### Scenario: ROI id
 - **WHEN** `TN449-3GC__104-106cm__N1of1_Z200__roi00042` is parsed
@@ -46,7 +48,7 @@ rejected, and parsing SHALL recover the `ssid`, `ffid` and ROI number.
 
 #### Scenario: Draft id has no ROI number
 - **WHEN** a draft id is parsed
-- **THEN** it yields its `ffid` and box, and asking for a ROI number is an error
+- **THEN** it yields its `ffid` and box, and asking for an ROI number is an error
 
 ### Requirement: Provenance kinds and index tables
 
@@ -66,15 +68,15 @@ project into one index table carrying the common columns and the envelope's
 
 #### Scenario: Common columns
 - **WHEN** any index row is projected
-- **THEN** it carries `site`, `ssid`, `ffid`, the entity id, `objid` (null for drafts), `revision_id`, `parent_revision_id`, the mark, `action`, `producer_kind`, `producer_id`, `recorded_at`, the recipe columns, the Prefect run ids, and `data_hash`
+- **THEN** it carries `site`, `ssid`, `ffid`, the entity id, `objid` (null for drafts), `revision_id`, `parent_revision_id`, its mark (`roi_mark`, `roi_mask_mark`, or `publication_mark`), `action`, `producer_kind`, `producer_id`, `recorded_at`, the flat recipe columns (`model_name`, `model_sha256`, `inference_parameter_hash`, `tool_versions`), the Prefect run ids, and `data_hash`
 
-### Requirement: Inference records carry their recipe as separate fields
+### Requirement: Inference records carry their recipe as separate flat fields
 
-Inference rows SHALL record `model_ref` (model file name and the SHA-256 of
-that single file; directory exports are not supported), `inference_parameter_hash` (computed from the
-resolved options only, without versions) and `tool_versions` as separate
-fields. The catalogue SHALL store these values as given and SHALL NOT combine
-them into one hash.
+Inference rows SHALL record `model_ref` (projected as flat `model_name` and
+`model_sha256` columns resolving to a single-file model in SQL; directory
+exports are not supported), nullable `inference_parameter_hash` (RFC 8785
+options-only hash, without versions), and `tool_versions` (JSON string) as
+separate fields. The catalogue SHALL store these values as given.
 
 #### Scenario: Version bump with unchanged options
 - **WHEN** two segmentation rows use the same model and options but different sam2plus versions
@@ -86,35 +88,40 @@ them into one hash.
 
 ### Requirement: ROI states cover drafts and validated ROIs
 
-`roi_state` records SHALL be kept under the `roiid` for numbered ROIs and
-under the draft id for drafts. ROI numbers SHALL be accepted as the producer
-assigns them, gaps included; the service does not allocate ROI numbers. Each row SHALL carry `roi_mark`,
-`roi_class`, the box (null when deleted) and the confidence for inference
-rows. Numbering SHALL append the validated state under the `roiid`, with the
-draft's revision as its parent.
+`roi_state` records SHALL be kept under `roiid` for numbered ROIs and under
+the draft id for drafts. ROI numbers SHALL be accepted as assigned, gaps
+included. Each row carries `roi_mark`, `roi_class`, box (null when `deleted`
+or `retired`), and optional confidence. Validating or superseding a draft
+SHALL append a `retired` row on the draft id; rejecting it SHALL append
+`deleted`.
 
-#### Scenario: Draft numbered
+#### Scenario: Draft numbered and retired
 - **WHEN** a validated draft is assigned ROI number 7
-- **THEN** a `roi_state` row under `{ffid}__roi00007` names the draft's revision as `parent_revision_id`, and the draft's rows remain unchanged
+- **THEN** a `roi_state` row under `{ffid}__roi00007` names the draft's revision as `parent_revision_id`, and a `retired` row is appended under the draft id so it is excluded from current-state queries
 
 #### Scenario: Deleted state
-- **WHEN** a human deletes an ROI
+- **WHEN** a human deletes an ROI or rejects a draft
 - **THEN** the appended row has action `deleted` and null box columns
 
 #### Scenario: Imported numbers with gaps and a token ROI
 - **WHEN** an import writes ROIs numbered 3, 17 and 290 and a token ROI 1178 followed at once by its `deleted` state
 - **THEN** all four are stored, 1178 appears in the numbering history of the slide section, and the token is not returned as a current ROI
 
-### Requirement: Mask states cover drafts and validated ROIs
+### Requirement: Mask states cover drafts and validated ROIs per object
 
-`mask_state` records SHALL be accepted under a draft id as well as under a
-`roiid`, and the mask-state read route SHALL accept either id. When a draft is
-numbered, its current mask state SHALL be re-appended under the `roiid` with
-the same `mask_sha256`, so drafting never duplicates mask geometry.
+Each `mask_state` envelope SHALL cover one `(entity_id, objid)` pair (with
+`objid` null for drafts), projecting to one index row with `roi_mask_mark`
+scoped per `(entity_id, objid)`. The mask-state read route SHALL accept a
+`roiid` or draft id. When a draft is numbered, its current mask state SHALL be
+re-appended under `(roiid, objid)` with the same `mask_sha256`.
 
 #### Scenario: Draft mask carried to the roiid
 - **WHEN** a draft with a mask state is validated as ROI 4
-- **THEN** a `mask_state` row under ROI 4 references the same `mask_sha256` and no geometry is written
+- **THEN** a `mask_state` row under `(roi00004, obj00004)` references the same `mask_sha256` and no geometry is written
+
+#### Scenario: Multi-object ROI keeps independent mask streams
+- **WHEN** an ROI holds two linked objects and masks are written for both
+- **THEN** each `(roiid, objid)` has its own `roi_mask_mark` sequence and current-state resolution returns one current mask per object
 
 ### Requirement: Mask geometry is a content table keyed by mask_sha256
 
@@ -136,21 +143,22 @@ never copy it. Producers, not the catalogue, decode and validate the RLE.
 - **WHEN** a reviewer accepts an inferred mask unchanged
 - **THEN** a `mask_state` row is appended that references the existing `mask_sha256`, and no geometry is written
 
-### Requirement: Canonical publications record their margin
+### Requirement: Canonical publications record their mark and margin
 
-A `canonical_publication` record SHALL name the ROI state and, optionally,
-the mask state it published or cut its crop around. It SHALL also carry the crop's `margin`,
-`margin_mode` (`pixels`, `mask_area_fraction` or `box_area_fraction`), the
-resolved per-side pixels, the final crop box after clipping, and the key and
-SHA-256 of every file written.
+A `canonical_publication` record SHALL carry a service-allocated
+`publication_mark`, an `action` (`created` or `updated`), the `roi_mark` and
+optional mask state (`roi_mask_mark`, `mask_sha256`), the crop's `margin`,
+`margin_mode` (`pixels`, `box_hwavg_fraction`, or `mask_hwavg_fraction`),
+resolved per-side pixels, final clipped crop box, and the key and SHA-256 of
+every file written.
 
 #### Scenario: Mask fields go together
 - **WHEN** a publication names `roi_mask_mark` without `mask_sha256`, or the reverse
 - **THEN** the record is rejected
 
-#### Scenario: Mask-based crop names its mask
-- **WHEN** a publication uses `margin_mode` `mask_area_fraction`
-- **THEN** it must name the `roi_mask_mark` and `mask_sha256` of a mask state of that `roiid`, or it is rejected
+#### Scenario: Mask-based crop names its verified mask
+- **WHEN** a publication uses `margin_mode` `mask_hwavg_fraction`
+- **THEN** it must name the `roi_mask_mark` and `mask_sha256` of a verified mask state of that `roiid`, or it is rejected
 
 #### Scenario: Clipped crop is visible
 - **WHEN** the padded crop would extend past the fullframe edge
@@ -159,9 +167,11 @@ SHA-256 of every file written.
 ### Requirement: Retries collapse and current state is derived
 
 Envelopes SHALL be deduplicated on (`image_id`, `kind`, `source`,
-`data_hash`) and index rows on their full tuple, so a retry that resends the
-same `revision_id` and payload yields one record. Current state SHALL be the
-row with the highest applicable mark, taken among human rows when any exist.
+`data_hash`) and index rows on their full tuple. Current state SHALL be the
+row with the highest applicable mark (human rows preferred when any exist),
+scoped per `entity_id` for `roi_state` and `canonical_publication` and per
+`(entity_id, objid)` for `mask_state`. Current-ROI listings SHALL exclude
+entities whose current action is `deleted` or `retired`.
 
 #### Scenario: Retried batch
 - **WHEN** a producer resends a batch after a timeout, with every `revision_id` and payload field unchanged

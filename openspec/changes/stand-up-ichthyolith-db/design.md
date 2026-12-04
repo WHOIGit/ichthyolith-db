@@ -133,15 +133,22 @@ index row).
 The client fixes a `revision_id` (and every other payload field) before the
 first attempt and sends records without marks. The write route allocates each
 mark in the service's SQL database, in a `mark_allocation` table with unique
-(`revision_id`) and unique (`entity_id`, `mark_kind`, `mark`), inside one
-transaction:
+(`revision_id`) and unique (`entity_id`, `obj_key`, `mark_kind`, `mark`),
+inside one transaction:
+- `obj_key` is `objid` for `mask_state` on a numbered ROI, and `""` (empty
+  string, never SQL `NULL`, because `NULL != NULL` in standard `UNIQUE`
+  constraints) for `roi_state`, `canonical_publication`, and `mask_state` on
+  drafts;
 - a `revision_id` already allocated gets its existing mark back, so a retry
   rebuilds byte-identical envelopes, which then deduplicate;
-- otherwise the next mark is max + 1 for that entity and mark kind.
+- otherwise the next mark is max + 1 for that `(entity_id, obj_key, mark_kind)`.
 
 The SQL unique constraints make concurrent writers safe on SQLite and
 PostgreSQL alike, independent of the columnar backend. `mark_kind` covers
-`roi_mark` and the mask marks.
+`roi_mark`, `roi_mask_mark`, and `publication_mark`. Because each `mask_state`
+envelope covers a single `(entity_id, objid)` pair, every indexed envelope
+projects to exactly one index row and works directly with improv's
+`extract_index_record`.
 
 *Alternative:* clients choose marks and reads report collisions. Rejected:
 it leaves the conflict for a reader to resolve.
@@ -151,22 +158,26 @@ it leaves the conflict for a reader to resolve.
 The persisted types move from ichthyoflow's `schemas/catalogue.py`:
 `Identifier`, `Checksum`, `BoundingBox`, the enums, the identities,
 `ProcessingProvenance`, `MarkedRevision`, `RoiStateRef` and
-`CanonicalPublication`. With them come the index row schemas and the id
-regexes (`ffid`, `roiid`, draft).
+`CanonicalPublication`. With them come the index row schemas, the id
+regexes (`ffid`, `roiid`, draft), and `roi_coords` encoding/decoding (needed
+to parse draft ids into boxes).
 
 The dependency points one way only: ichthyoflow → ichthyolith-db. Process
 contracts (`RoiDetectionRequest`, `MaskSegmentationRequest`, …) stay in
 ichthyoflow.
 
-### 7. Recipe fields are separate
+### 7. Recipe fields are separate flat columns
 
-Inference rows carry their recipe as three separate columns:
-- `model_ref`: model file name plus the SHA-256 of that single file
-  (directory exports are not supported);
-- `inference_parameter_hash`: options only, from RFC 8785 canonical JSON of
-  the resolved options, with no versions;
-- `tool_versions`: the producing tool and library versions (for example
-  sam2plus version and SAM2 commit).
+Inference envelopes carry their full resolved options dict in `data` and
+project their recipe into flat string columns on the index tables (avoiding
+nested struct types in VAST Tables):
+- `model_name` and `model_sha256` (from `model_ref`, resolving to a registered
+  row in the SQL `model` table; single model files only, no directory exports);
+- `inference_parameter_hash`: nullable canonical SHA-256 of the resolved
+  options only (RFC 8785, no versions), for fast index-level filtering without
+  scanning envelope JSON;
+- `tool_versions`: JSON string of producing tool and library versions (for
+  example `sam2plus` version and SAM2 commit).
 
 The catalogue stores these values; producers compute them.
 
@@ -178,7 +189,9 @@ The catalogue stores these values; producers compute them.
   migrations, CLI, FastAPI, uvicorn and Alembic.
 - Subclassing `ImprovClient` makes the base install depend on improv, whose
   base dependencies include pyarrow and the amplify packages. This footprint
-  is accepted.
+  is accepted. (`pyproject.toml` temporarily pins `improv[db]` in base
+  dependencies until `ichthyoflow` declares `sqlalchemy` directly for its own
+  operational ledgers; move SQLAlchemy/`psycopg2-binary` to `[service]` then.)
 
 amplify git pins must match improv's. uv sources and the lock file enforce
 that.
@@ -188,7 +201,11 @@ that.
 These tables are ported from ichthyoflow's `Registry`: site, sample, slide
 section, fullframe and `object_link`, plus the new `mark_allocation`, and new
 instrument and imaging-configuration tables that fullframes reference. The
-instrument list and its metadata are populated separately (to come).
+instrument list and its metadata are populated separately (canonical
+instrument names derived from institute + instrument, such as
+`whoi_keyence`, `harvard_keyence`, `yale_keyence`, `birmingham_keyence`, and
+`yale_hull-lab-imaging`; see
+`SCRATCH/ichthyolith_imagery_migration_v2/ffids-vanadium_v6.csv`).
 - A `model` table registers the model files under `s3://paleofishes/models/`
   (file name, SHA-256, size, S3 key, task, framework, notes, retired flag).
   The bytes stay in S3; a row is added when a model is uploaded. Inference
@@ -200,18 +217,21 @@ instrument list and its metadata are populated separately (to come).
   sample identity or instruments. Their semantics (IFCB-oriented samples) don't match
   site → sample → slide section.
 - An improv image record is written per fullframe and per ROI, drafts
-  included (under the draft id).
+  included (under the draft id); record write routes register missing ROI
+  child-image records idempotently.
 - ichthyoflow and its workers reach these tables only through
   `IchthyolithImprovClient`, never with their own database connection.
 
-### 10. Partitioning: instrument hint plus `recorded_at`
+### 10. Partitioning: registered instrument plus `recorded_at`
 
-The ichthyolith parser returns no timestamp (ids have none). Write routes
-pass a configured instrument hint (`ICHTHYOLITH_INSTRUMENT`, default
-`vhx-7000`), so improv partitions by (`instrument`, year and month of the
-envelope's `recorded_at`). This works with improv as it is. A batch must be
-single-instrument, which matches improv's batch rule. The `mask_geometry`
-table is partitioned by `site`.
+The ichthyolith parser returns no timestamp (ids have none). Write routes look
+up each record's `instrument` from the registered `Fullframe` row in SQL
+(e.g., `whoi_keyence`, `harvard_keyence`, `yale_keyence`, `birmingham_keyence`,
+`yale_hull-lab-imaging`) and group envelopes by instrument when calling improv's
+batch ingest, so improv partitions by (`instrument`, year and month of the
+envelope's `recorded_at`). This works with improv's single-instrument batch
+rule without forcing clients to track or split batches by instrument. The
+`mask_geometry` table is partitioned by `site`.
 
 ### 11. Backends and schemas
 
@@ -268,7 +288,7 @@ written up as upstream PR proposals in `PR-PROPOSALS.md` on a
 - [Thread-concurrent appends inside the single dev process] → Appends write
   unique files, and table creation happens only in `init`, so the remaining
   risk is low. This needs to be verified with a concurrent-write test (task
-  4.4).
+  4.5).
 - [Concurrent identical geometry writes append duplicate rows] → Harmless:
   reads deduplicate on the full row (Decision 4).
 - [Mark allocation and the envelope write are not one transaction] → A crash
@@ -293,10 +313,13 @@ written up as upstream PR proposals in `PR-PROPOSALS.md` on a
    stores to the client. Existing local Parquet and SQLite data are
    development-only and can be rebuilt by re-seeding the fixture.
 3. Run `init` and the integration suite against `ichthyolith-improv-dev`,
-   then provision `ichthyolith-db` and PostgreSQL for production.
+   then create the production VAST schema `ichthyolith-improv` with
+   `scripts/vast-schema.py create` and provision it alongside PostgreSQL.
 
 Rollback: ichthyoflow keeps its in-process stores until step 2 lands.
 
 ## Open Questions
 
-None at this time.
+- Write/admin routes and CLI commands for populating/retiring rows in
+  `instrument`, `imaging_configuration` (including its schema), and `model`
+  tables still need to be specified.

@@ -12,13 +12,11 @@ development catalogue from a fixture.
 
 ### Requirement: Fullframes are registered before scientific records
 
-The service SHALL store registrations of sites, samples, slide sections
-(`ssid`) and fullframes (`ffid`) in its own SQL database, including
-acquisition context (the instrument and imaging configuration, such as zoom)
-and the fullframe products' S3 keys. Instruments and imaging configurations
-SHALL be SQL tables that fullframe registrations reference. Clients SHALL reach
-them only through the service. Records with an unregistered `ffid` SHALL be
-rejected.
+The service SHALL store site, sample, slide-section (`ssid`), and fullframe
+(`ffid`) registrations in SQL, referencing `instrument` (e.g. `whoi_keyence`,
+`harvard_keyence`, `yale_hull-lab-imaging`) and `imaging_configuration` tables
+and recording fullframe S3 keys. Clients SHALL reach registrations only through
+the service, and records for an unregistered `ffid` SHALL be rejected.
 
 #### Scenario: Unregistered fullframe
 - **WHEN** a producer writes a `roi_state` for an `ffid` that has no registration
@@ -59,17 +57,26 @@ SHA-256. Inference records SHALL name a registered model in their
 
 ### Requirement: ROI-object link exceptions are append-only
 
-The service SHALL store `object_link` rows for exceptions to the
-one-ROI-one-object rule: `additional_object`, `reassigned` and `canonical`.
-Each row records who decided it, when, and the review it came from. A
-replacement SHALL supersede an earlier link rather than modify it.
+The service SHALL store `object_link` rows (`additional_object`, `reassigned`,
+`canonical`) with who decided each, when, and its review reference. Changes
+SHALL supersede earlier links rather than modify them. Current (non-superseded)
+links SHALL enforce: same `ssid`, unique `(roiid, objid, kind)`, at most one
+`reassigned` per `roiid`, and at most one `canonical` per `objid`.
 
 #### Scenario: Object from another slide section
 - **WHEN** a link pairs a `roiid` with an `objid` from a different `ssid`
 - **THEN** it is rejected
 
+#### Scenario: Reassigned ROI can also be canonical
+- **WHEN** a `roiid` has a current `reassigned` link to `obj00290` and a `canonical` link for that same `(roiid, obj00290)` is written
+- **THEN** both current links are accepted because their `kind` differs
+
 #### Scenario: One canonical link per object
 - **WHEN** a second current `canonical` link is written for an `objid`
+- **THEN** it must name the earlier link as superseded, or it is rejected
+
+#### Scenario: One reassigned link per ROI
+- **WHEN** a second current `reassigned` link is written for a `roiid`
 - **THEN** it must name the earlier link as superseded, or it is rejected
 
 ### Requirement: Registry schema is migrated with the service

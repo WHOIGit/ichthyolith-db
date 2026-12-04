@@ -10,15 +10,12 @@ typed records for reads.
 
 ### Requirement: Client covers ichthyolith writes
 
-`IchthyolithImprovClient` SHALL extend improv's `ImprovClient` with:
-- single and batch provenance writes for every ichthyolith kind;
-- geometry writes;
-- ROI child-image registration;
-- fullframe registration and `object_link` writes.
-
-It SHALL be the only path from ichthyoflow and its workers to the catalogue
-and registry. Writes SHALL send typed records unchanged, with `revision_id`
-and every payload field fixed before the first attempt and no mark.
+`IchthyolithImprovClient` SHALL extend `ImprovClient` with single and batch
+provenance writes for every ichthyolith kind, geometry writes, fullframe
+registration, and `object_link` writes. It SHALL be the only path from
+`ichthyoflow` and its workers to the catalogue and registry. Writes SHALL send
+typed records unchanged, with `revision_id` and all payload fields fixed before
+the first attempt and no mark.
 
 #### Scenario: Batch of ROI states
 - **WHEN** a worker writes the ROI states of one fullframe as a batch
@@ -27,10 +24,6 @@ and every payload field fixed before the first attempt and no mark.
 #### Scenario: Marks come from the service
 - **WHEN** a worker writes new ROI states
 - **THEN** it sends `revision_id`s without marks and receives the allocated marks in the response
-
-#### Scenario: Batch spans one instrument
-- **WHEN** a batch would mix records for different instruments
-- **THEN** the client rejects it before sending
 
 ### Requirement: Writes are safe to retry
 
