@@ -114,7 +114,7 @@ results, for the following:
 - ROI and object numbers used per `ssid`;
 - mask states per ROI, by `roiid` or draft id;
 - geometry by `mask_sha256`;
-- whether an `ffid` has human ROI state.
+- registered models.
 
 #### Scenario: Current ROI states of a fullframe
 - **WHEN** a client asks for the current ROI states of an `ffid`

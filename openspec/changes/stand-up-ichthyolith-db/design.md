@@ -189,6 +189,10 @@ These tables are ported from ichthyoflow's `Registry`: site, sample, slide
 section, fullframe and `object_link`, plus the new `mark_allocation`, and new
 instrument and imaging-configuration tables that fullframes reference. The
 instrument list and its metadata are populated separately (to come).
+- A `model` table registers the model files under `s3://paleofishes/models/`
+  (file name, SHA-256, size, S3 key, task, framework, notes, retired flag).
+  The bytes stay in S3; a row is added when a model is uploaded. Inference
+  records must name a registered model, so a `model_ref` always resolves.
 - Same database as improv's OLTP tables, with a separate Alembic version table
   (`ichthyolith_alembic_version`) so the two migration histories never
   interfere.

@@ -15,7 +15,7 @@
 
 ## 3. Service SQL database (fullframe-registry)
 
-- [ ] 3.1 Port the site, sample, slide-section and fullframe ORM from ichthyoflow's `stores/registry.py`, add `instrument` and `imaging_configuration` tables referenced by fullframes (contents populated later), and add `object_link` and `mark_allocation` (unique `revision_id`; unique entity, mark kind and mark), all under a separate Alembic version table. Verify: migrations upgrade on SQLite and PostgreSQL, and a second upgrade is a no-op.
+- [ ] 3.1 Port the site, sample, slide-section and fullframe ORM from ichthyoflow's `stores/registry.py`, add `instrument` and `imaging_configuration` tables referenced by fullframes (contents populated later), add the `model` table (unique SHA-256; retired flag), and add `object_link` and `mark_allocation` (unique `revision_id`; unique entity, mark kind and mark), all under a separate Alembic version table. Verify: migrations upgrade on SQLite and PostgreSQL, and a second upgrade is a no-op.
 - [ ] 3.2 Add the registration rules (lineage, idempotent re-registration) and the `object_link` rules (same `ssid`; one current canonical link, superseding earlier ones). Verify: tests for each spec scenario.
 - [ ] 3.3 Add mark allocation keyed by `revision_id`. Verify: a retried `revision_id` returns its first mark; two concurrent allocations for one entity get different marks on SQLite and PostgreSQL.
 

@@ -4,7 +4,8 @@
 
 Keep the reference state the scientific records depend on in the catalogue
 service's own SQL database. That means the site, sample, slide-section and
-fullframe registrations with their instruments and imaging configurations, the rare ROI-object link exceptions, and seeding a
+fullframe registrations with their instruments and imaging configurations,
+the registered model files, the rare ROI-object link exceptions, and seeding a
 development catalogue from a fixture.
 
 ## ADDED Requirements
@@ -34,6 +35,27 @@ rejected.
 #### Scenario: Re-registration is idempotent
 - **WHEN** an identical fullframe registration is sent twice
 - **THEN** one registration exists and the second call succeeds
+
+### Requirement: Model files are registered in SQL
+
+The service SHALL keep a `model` table of the model files flows may use, which
+live under `s3://paleofishes/models/`: file name, SHA-256, size, S3 key, task
+(detector, segmenter, tooth classifier or denticle classifier), framework,
+registration time, notes and a retired flag. A model is registered once per
+SHA-256. Inference records SHALL name a registered model in their
+`model_ref`.
+
+#### Scenario: Unknown model rejected
+- **WHEN** an inference record's `model_ref` names a file name and SHA-256 that are not registered
+- **THEN** the write is rejected
+
+#### Scenario: Retrained file of the same name
+- **WHEN** a retrained model is uploaded under an existing file name with a new SHA-256
+- **THEN** it is registered as a new model, and records made with the earlier file still resolve to the earlier row
+
+#### Scenario: Retired model
+- **WHEN** a model is marked retired
+- **THEN** its existing records still resolve to it, and it is not offered among the models available to flows
 
 ### Requirement: ROI-object link exceptions are append-only
 
