@@ -202,7 +202,7 @@ These tables are ported from ichthyoflow's `Registry`: site, sample, slide
 section, fullframe and `object_link`, plus the new `mark_allocation`,
 `instrument`, and `imaging_configuration` tables that fullframes reference:
 - **`instrument`**: `instrument_id` (PK, canonical name used for Improv
-  partitioning), `institute`, `model`, `notes`.
+  partitioning), `institute`, `microscope_model`, `notes`.
 - **`imaging_configuration`**: `config_id` (PK, `"{instrument_id}__{zoom}"`),
   `instrument_id` (FK → `instrument`), `zoom`, `pixel_size_um` (nominal pixel
   size in µm, nullable for uncalibrated setups), `fov_width_mm`,
@@ -225,41 +225,44 @@ Chart.pdf` (`VH-Z20R/Z20T or VH-Z20UR/Z20UT`, standard 1600×1200, used by
 Harvard Keyence), and
 `SCRATCH/ichthyolith_imagery_migration_v2/ffids-vanadium_v6.csv`.
 
-| `instrument_id` | `institute` | `model` | `zoom` | `pixel_size_um` | `fov_width_mm` | `fov_height_mm` | Notes |
+| `instrument_id` | `institute` | `microscope_model` | `zoom` | `pixel_size_um` | `fov_width_mm` | `fov_height_mm` | Notes |
 |---|---|---|---|---:|---:|---:|---|
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z20` | 5.2 | 15.0 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z30` | 3.5 | 10.0 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z40` | 2.6 | 7.5 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z50` | 2.1 | 6.0 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z80` | 1.3 | 3.75 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z100` | 1.04 | 3.0 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z150` | 0.69 | 2.0 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z200` | 0.52 | 1.5 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z300` | 0.35 | 1.0 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z400` | 0.26 | 0.75 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z500` | 0.208 | 0.6 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z700` | 0.149 | 0.428 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z1000` | 0.104 | 0.3 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z1500` | 0.069 | 0.2 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z2000` | 0.052 | 0.15 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z2500` | 0.0417 | 0.12 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z4000` | 0.0260 | 0.075 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z5000` | 0.0208 | 0.06 | — | VHX-7100 chart |
-| `whoi_keyence` | WHOI | Keyence VHX-7000 (VHX-7100) | `Z6000` | 0.0174 | 0.05 | — | VHX-7100 chart |
-| `yale_keyence` | Yale | Keyence VHX-7000 (VHX-7100) | `Z20`–`Z6000` | *(same VHX-7100 values as `whoi_keyence`)* | | | Yale/Peabody ESC VHX-7100 |
-| `harvard_keyence` | Harvard | Keyence VHX (`VH-Z20R/Z20T` or `VH-Z20UR/Z20UT`) | `Z20` | 9.525 | 15.24 | 11.40 | 1600×1200 standard |
-| `harvard_keyence` | Harvard | Keyence VHX (`VH-Z20R/Z20T` or `VH-Z20UR/Z20UT`) | `Z30` | 6.35 | 10.16 | 7.60 | 1600×1200 standard |
-| `harvard_keyence` | Harvard | Keyence VHX (`VH-Z20R/Z20T` or `VH-Z20UR/Z20UT`) | `Z50` | 3.825 | 6.10 | 4.56 | 1600×1200 standard |
-| `harvard_keyence` | Harvard | Keyence VHX (`VH-Z20R/Z20T` or `VH-Z20UR/Z20UT`) | `Z100` | 1.906 | 3.05 | 2.28 | 1600×1200 standard |
-| `harvard_keyence` | Harvard | Keyence VHX (`VH-Z20R/Z20T` or `VH-Z20UR/Z20UT`) | `Z150` | 1.269 | 2.03 | 1.52 | 1600×1200 standard |
-| `harvard_keyence` | Harvard | Keyence VHX (`VH-Z20R/Z20T` or `VH-Z20UR/Z20UT`) | `Z200` | 0.95 | 1.52 | 1.14 | 1600×1200 standard |
-| `yale_hull-lab-imaging` | Yale | Hull Lab Imaging System | `X5` | 0.95 | — | — | Nominal default; actual per-image pixel size lives in raw XML sidecars and overrides `Fullframe.pixel_size_um` when parsed |
-| `birmingham_keyence` | University of Birmingham | Keyence (camera/lens TBD) | *(TBD)* | *(null)* | — | — | Registered instrument placeholder; zooms/pixel sizes to be filled once confirmed |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z20` | 5.2 | 15.0 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z30` | 3.5 | 10.0 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z40` | 2.6 | 7.5 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z50` | 2.1 | 6.0 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z80` | 1.3 | 3.75 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z100` | 1.04 | 3.0 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z150` | 0.69 | 2.0 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z200` | 0.52 | 1.5 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z300` | 0.35 | 1.0 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z400` | 0.26 | 0.75 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z500` | 0.208 | 0.6 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z700` | 0.149 | 0.428 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z1000` | 0.104 | 0.3 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z1500` | 0.069 | 0.2 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z2000` | 0.052 | 0.15 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z2500` | 0.0417 | 0.12 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z4000` | 0.0260 | 0.075 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z5000` | 0.0208 | 0.06 | — | VHX-7100 chart |
+| `whoi_keyence` | WHOI | `VHX-7100` | `Z6000` | 0.0174 | 0.05 | — | VHX-7100 chart |
+| `yale_keyence` | Yale | `VHX-7100` | `Z20`–`Z6000` | *(same VHX-7100 values as `whoi_keyence`)* | | | Yale/Peabody ESC VHX-7100 |
+| `harvard_keyence` | Harvard | `VH-Z20R/Z20T or VH-Z20UR/Z20UT` | `Z20` | 9.525 | 15.24 | 11.40 | 1600×1200 standard |
+| `harvard_keyence` | Harvard | `VH-Z20R/Z20T or VH-Z20UR/Z20UT` | `Z30` | 6.35 | 10.16 | 7.60 | 1600×1200 standard |
+| `harvard_keyence` | Harvard | `VH-Z20R/Z20T or VH-Z20UR/Z20UT` | `Z50` | 3.825 | 6.10 | 4.56 | 1600×1200 standard |
+| `harvard_keyence` | Harvard | `VH-Z20R/Z20T or VH-Z20UR/Z20UT` | `Z100` | 1.906 | 3.05 | 2.28 | 1600×1200 standard |
+| `harvard_keyence` | Harvard | `VH-Z20R/Z20T or VH-Z20UR/Z20UT` | `Z150` | 1.269 | 2.03 | 1.52 | 1600×1200 standard |
+| `harvard_keyence` | Harvard | `VH-Z20R/Z20T or VH-Z20UR/Z20UT` | `Z200` | 0.95 | 1.52 | 1.14 | 1600×1200 standard |
+| `yale_hull-lab-imaging` | Yale | `Hull Lab Imaging System` | `X5` | 0.95 | — | — | Nominal default; actual per-image pixel size lives in raw XML sidecars and overrides `Fullframe.pixel_size_um` when parsed |
+| `birmingham_keyence` | University of Birmingham | `Keyence TBD` | *(TBD)* | *(null)* | — | — | Registered instrument placeholder; zooms/pixel sizes to be filled once confirmed |
 
-- A `model` table registers the model files under `s3://paleofishes/models/`
+- A `model` table registers the ML model files under `s3://paleofishes/models/`
   (file name, SHA-256, size, S3 key, task, framework, notes, retired flag).
-  The bytes stay in S3; a row is added when a model is uploaded. Inference
-  records must name a registered model, so a `model_ref` always resolves.
+  The bytes stay in S3; new ML models are registered and retired via a CLI
+  helper (`ichthyolith-db model register` / `retire` / `list`) backed by
+  authenticated `/ichthyolith/models` routes through `IchthyolithImprovClient`
+  (no direct SQL access required). Inference records must name a registered ML
+  model, so a `model_ref` always resolves.
 - Same database as improv's OLTP tables, with a separate Alembic version table
   (`ichthyolith_alembic_version`) so the two migration histories never
   interfere.
@@ -370,6 +373,4 @@ Rollback: ichthyoflow keeps its in-process stores until step 2 lands.
 
 ## Open Questions
 
-- Write/admin routes and CLI commands for registering/retiring rows in `model`
-  (and adding future instruments or imaging configurations beyond the seeded
-  reference catalog) still need to be specified.
+None at this time.

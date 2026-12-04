@@ -36,13 +36,13 @@ the service, and records for an unregistered `ffid` SHALL be rejected.
 
 ### Requirement: Instruments and imaging configurations record calibrated pixel sizes
 
-The service SHALL store `instrument` (`instrument_id`, `institute`, `model`,
-`notes`) and `imaging_configuration` (`config_id`, `instrument_id`, `zoom`,
-`pixel_size_um`, `fov_width_mm`, `fov_height_mm`, `notes`; unique per
-`(instrument_id, zoom)`), seeded idempotently by `init` from the committed
-calibration reference (VHX-7100 for `whoi_keyence` and `yale_keyence`,
-VH-Z20R/Z20T for `harvard_keyence`, `0.95` µm nominal for
-`yale_hull-lab-imaging` `X5`).
+The service SHALL store `instrument` (`instrument_id`, `institute`,
+`microscope_model`, `notes`) and `imaging_configuration` (`config_id`,
+`instrument_id`, `zoom`, `pixel_size_um`, `fov_width_mm`, `fov_height_mm`,
+`notes`; unique per `(instrument_id, zoom)`), seeded idempotently by `init`
+from the committed calibration reference (`VHX-7100` for `whoi_keyence` and
+`yale_keyence`, `VH-Z20R/Z20T or VH-Z20UR/Z20UT` for `harvard_keyence`, `0.95`
+µm nominal for `yale_hull-lab-imaging` `X5`).
 
 #### Scenario: Fullframe inherits nominal pixel size from its imaging configuration
 - **WHEN** a `harvard_keyence` `Z200` fullframe is registered without an explicit `pixel_size_um`
@@ -62,12 +62,12 @@ VH-Z20R/Z20T for `harvard_keyence`, `0.95` µm nominal for
 
 ### Requirement: Model files are registered in SQL
 
-The service SHALL keep a `model` table of the model files flows may use, which
-live under `s3://paleofishes/models/`: file name, SHA-256, size, S3 key, task
-(detector, segmenter, tooth classifier or denticle classifier), framework,
-registration time, notes and a retired flag. A model is registered once per
-SHA-256. Inference records SHALL name a registered model in their
-`model_ref`.
+The service SHALL keep a `model` table of ML model files under
+`s3://paleofishes/models/`: file name, SHA-256 (unique), size, S3 key, task
+(detector, segmenter, tooth classifier, or denticle classifier), framework,
+registration time, notes, and a retired flag. A CLI helper (`ichthyolith-db
+model register`/`retire`/`list`) backed by authenticated service routes SHALL
+manage entries. Inference records SHALL name a registered model in `model_ref`.
 
 #### Scenario: Unknown model rejected
 - **WHEN** an inference record's `model_ref` names a file name and SHA-256 that are not registered
