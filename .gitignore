@@ -1,1 +1,25 @@
 .claude/skills/
+
+# Python build and tool artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local environment and secrets (the committed template is `dotenv`)
+.env
+.env.*
+*.s3cfg
+
+# Local service volumes
+vols/
+
+# openspec change metadata is tracked
+!.openspec.yaml

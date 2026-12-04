@@ -161,8 +161,8 @@ ichthyoflow.
 ### 7. Recipe fields are separate
 
 Inference rows carry their recipe as three separate columns:
-- `model_ref`: model file name plus SHA-256 (or the tree hash of a directory
-  export);
+- `model_ref`: model file name plus the SHA-256 of that single file
+  (directory exports are not supported);
 - `inference_parameter_hash`: options only, from RFC 8785 canonical JSON of
   the resolved options, with no versions;
 - `tool_versions`: the producing tool and library versions (for example
@@ -186,15 +186,17 @@ that.
 ### 9. The service owns its SQL database
 
 These tables are ported from ichthyoflow's `Registry`: site, sample, slide
-section, fullframe and `object_link`, plus the new `mark_allocation`.
+section, fullframe and `object_link`, plus the new `mark_allocation`, and new
+instrument and imaging-configuration tables that fullframes reference. The
+instrument list and its metadata are populated separately (to come).
 - Same database as improv's OLTP tables, with a separate Alembic version table
   (`ichthyolith_alembic_version`) so the two migration histories never
   interfere.
 - improv's own `samples` and `instruments` are not reused for ichthyolith
-  sample identity. Their semantics (IFCB-oriented samples) don't match
+  sample identity or instruments. Their semantics (IFCB-oriented samples) don't match
   site → sample → slide section.
-- An improv image record is still written per fullframe and per numbered ROI,
-  as today.
+- An improv image record is written per fullframe and per ROI, drafts
+  included (under the draft id).
 - ichthyoflow and its workers reach these tables only through
   `IchthyolithImprovClient`, never with their own database connection.
 

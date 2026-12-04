@@ -87,7 +87,8 @@ None. This repository has no existing specs.
   - Its `schemas/catalogue.py` shared types are imported from here.
   - It no longer assigns marks; it fixes `revision_id`s.
   - This needs a follow-up ichthyoflow change.
-- **New dependencies:** improv (git pin) with its service extra, FastAPI,
+- **New dependencies:** improv (git pin), with its `service` and `vastdb`
+  extras in this repo's `[service]` extra, FastAPI,
   uvicorn, SQLAlchemy/Alembic, and PostgreSQL in production. amplify git pins
   must match improv's own.
 - **Operations:** a long-running service with a one-shot init job (database

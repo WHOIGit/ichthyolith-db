@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ichthyolith-db"
+version = "0.0.0"
+description = "Ichthyolith catalogue database: an improv service, its client, and the persisted-record schemas"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2,<3",
+    # Client, models and the SQL tables. Same pin as before in ichthyoflow;
+    # move the pins in every repo together.
+    "improv[db] @ git+https://github.com/WHOIGit/improv.git@8f24454a56c2aa1fc0bb6894134aa51e35af0ac9",
+]
+
+[project.optional-dependencies]
+# The REST service: FastAPI/uvicorn/alembic, plus the VAST Tables backend for production.
+service = [
+    "improv[service,vastdb] @ git+https://github.com/WHOIGit/improv.git@8f24454a56c2aa1fc0bb6894134aa51e35af0ac9",
+]
+
+[dependency-groups]
+dev = ["pytest>=9,<10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

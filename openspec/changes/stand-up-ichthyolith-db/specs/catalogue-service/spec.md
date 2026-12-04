@@ -112,7 +112,7 @@ results, for the following:
 - index rows by kind, filtered by entity, `ffid` or `ssid`;
 - current ROI state per entity and per `ffid`;
 - ROI and object numbers used per `ssid`;
-- mask states per ROI;
+- mask states per ROI, by `roiid` or draft id;
 - geometry by `mask_sha256`;
 - whether an `ffid` has human ROI state.
 

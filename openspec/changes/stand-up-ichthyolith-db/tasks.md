@@ -2,7 +2,7 @@
 
 ## 1. Repository scaffold
 
-- [ ] 1.1 Add `flake.nix` (Python 3.12, uv, `UV_PYTHON`, `UV_PYTHON_DOWNLOADS=never`, `uv sync --all-extras`), `pyproject.toml` (base and `[service]` extra; improv git pin identical to ichthyoflow's; amplify pins matching improv's), `.gitignore` (`.venv`, `vols/`, `.env`) and README. Verify: `uv lock` resolves, and `nix develop -c python -c "import ichthyolith_db"` succeeds.
+- [ ] 1.1 Add `flake.nix` (Python 3.12, uv, `UV_PYTHON`, `UV_PYTHON_DOWNLOADS=never`, `uv sync --all-extras`), `pyproject.toml` (base and `[service]` extra; the improv git pin, which ichthyoflow now gets through this package; amplify pins matching improv's), `.gitignore` (`.venv`, `vols/`, `.env`) and README. Verify: `uv lock` resolves, and `nix develop -c python -c "import ichthyolith_db"` succeeds.
 - [ ] 1.2 Add pytest configuration and an empty suite running under `uv run pytest`. Verify: the suite exits 0.
 
 ## 2. Record types and id parsing (catalogue-records)
@@ -15,7 +15,7 @@
 
 ## 3. Service SQL database (fullframe-registry)
 
-- [ ] 3.1 Port the site, sample, slide-section and fullframe ORM from ichthyoflow's `stores/registry.py`, and add `object_link` and `mark_allocation` (unique `revision_id`; unique entity, mark kind and mark), all under a separate Alembic version table. Verify: migrations upgrade on SQLite and PostgreSQL, and a second upgrade is a no-op.
+- [ ] 3.1 Port the site, sample, slide-section and fullframe ORM from ichthyoflow's `stores/registry.py`, add `instrument` and `imaging_configuration` tables referenced by fullframes (contents populated later), and add `object_link` and `mark_allocation` (unique `revision_id`; unique entity, mark kind and mark), all under a separate Alembic version table. Verify: migrations upgrade on SQLite and PostgreSQL, and a second upgrade is a no-op.
 - [ ] 3.2 Add the registration rules (lineage, idempotent re-registration) and the `object_link` rules (same `ssid`; one current canonical link, superseding earlier ones). Verify: tests for each spec scenario.
 - [ ] 3.3 Add mark allocation keyed by `revision_id`. Verify: a retried `revision_id` returns its first mark; two concurrent allocations for one entity get different marks on SQLite and PostgreSQL.
 

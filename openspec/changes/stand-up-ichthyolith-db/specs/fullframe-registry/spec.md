@@ -4,7 +4,7 @@
 
 Keep the reference state the scientific records depend on in the catalogue
 service's own SQL database. That means the site, sample, slide-section and
-fullframe registrations, the rare ROI-object link exceptions, and seeding a
+fullframe registrations with their instruments and imaging configurations, the rare ROI-object link exceptions, and seeding a
 development catalogue from a fixture.
 
 ## ADDED Requirements
@@ -13,7 +13,9 @@ development catalogue from a fixture.
 
 The service SHALL store registrations of sites, samples, slide sections
 (`ssid`) and fullframes (`ffid`) in its own SQL database, including
-acquisition context and the fullframe products' S3 keys. Clients SHALL reach
+acquisition context (the instrument and imaging configuration, such as zoom)
+and the fullframe products' S3 keys. Instruments and imaging configurations
+SHALL be SQL tables that fullframe registrations reference. Clients SHALL reach
 them only through the service. Records with an unregistered `ffid` SHALL be
 rejected.
 
@@ -23,6 +25,10 @@ rejected.
 
 #### Scenario: Consistent lineage
 - **WHEN** a fullframe is registered under a slide section whose `ssid` is not the prefix of the `ffid`
+- **THEN** the registration is rejected
+
+#### Scenario: Fullframe names its instrument
+- **WHEN** a fullframe is registered with an instrument that is not in the instruments table
 - **THEN** the registration is rejected
 
 #### Scenario: Re-registration is idempotent
